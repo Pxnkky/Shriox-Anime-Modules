@@ -1,19 +1,12 @@
-# Aniyan — Shirox module
+# Aniyan Shirox module v2.0.0
 
-Standalone Shirox-compatible module for **Aniyan** (`aniyan.to`).
+- Manifest: `module.json`
+- Script: `module.js`
+- Search base: `https://aniyan.to/search?keyword=`
+- Script URL: `https://raw.githubusercontent.com/Pxnkky/Shriox-Anime-Modules/main/Aniyan/module.js`
 
-## Install
+## Implementation notes
 
-1. Put `module.json` and `module.js` in a public GitHub repository folder named `aniyan`.
-2. Replace `YOUR_USERNAME` in `module.json` with your GitHub username.
-3. Commit the files.
-4. Copy the raw URL of this folder's `module.json`.
-5. In Shirox, open **Settings → Modules** and import the raw manifest URL.
+The page view exposes a browse/search interface whose results are client-side loaded. The parser checks HTML cards and embedded JSON on the supplied Aniyan host only.
 
-## Functions
-
-Implements `searchResults`, `extractDetails`, `extractEpisodes`, and `extractStreamUrl`. All return JSON strings and use Shirox's `fetchv2` bridge. Requests are restricted to `aniyan.to`.
-
-## Limitations
-
-This is a best-effort parser. Search paths and HTML selectors are based on the earlier inspection and may need updates if the site changes. Client-rendered pages may return empty results. Stream extraction only returns direct HLS `.m3u8` URLs found in the provider's own fetched page; it does not crawl third-party player sites. It has not yet been tested in Shirox.
+The module uses Shirox's `fetchv2(url, headers, method, body)` bridge and returns JSON strings from all four global anime functions. It does not call other catalogue APIs or use third-party mirrors. A playable stream is returned only when a direct HLS/MP4 URL is exposed by the provider page or its first-party API response; external iframe pages are not crawled.
