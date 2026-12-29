@@ -8,7 +8,7 @@
   "language": "English",
   "baseUrl": "https://anilight.live",
   "searchBaseUrl": "https://anilight.live/browse?q=",
-  "scriptUrl": "https://raw.githubusercontent.com/YOUR_USERNAME/shirox-six-separate-modules/main/anilight/module.js",
+  "scriptUrl": "https://raw.githubusercontent.com/Pxnkky/Shriox-Anime-Modules/main/AniLight/module.js",
   "type": "anime",
   "streamType": "HLS",
   "asyncJS": true,
