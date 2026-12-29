@@ -90,6 +90,45 @@ async function test() {
         {number:3,href:series.base+'/play/series-id/three'}
     ]);
 
+    // AnimePahe player handoff. No real video, cookies or player scripts are used.
+    const kwik = 'https://kwik.cx/e/abc';
+    const episode = series.base + '/play/series-id/first';
+    const select = load('AnimePahe', url => {
+        if (url === episode) return [
+            '<iframe src="' + kwik + '"></iframe>',
+            '<button data-resolution="720" data-audio="jpn" data-src="' + kwik + '"></button>',
+            '<button data-src="https://kwik.cx/f/not-a-player"></button>',
+            '<iframe src="https://kwik.cx.example.invalid/e/xyz"></iframe>',
+            '<button data-src="https://kwik.cx/e/offline"></button>',
+            '<button data-src="//kwik.cx/e/other" data-resolution="1080p" data-audio="eng"></button>'
+        ].join('');
+        if (url === kwik) return '<script>const source = "/stream/master.m3u8?key=test&amp;part=2";</script>' +
+            '<track kind="thumbnails" src="/images.vtt"><track kind="captions" srclang="en" src="/english.vtt">';
+        if (url.endsWith('/other')) return '<video><source src="'+playlist+'"></video>';
+        throw new Error('Offline');
+    });
+    const picked = await select.call('extractStreamUrl',episode);
+    assert.deepEqual(select.calls.map(x => x.url),[episode,kwik,'https://kwik.cx/e/offline','https://kwik.cx/e/other']);
+    assert.equal(select.calls[0].headers.Referer,series.base+'/anime/series-id');
+    assert.equal(select.calls[1].headers.Referer,series.base+'/');
+    assert.deepEqual(picked.streams.map(s => s.streamUrl),['https://kwik.cx/stream/master.m3u8?key=test&part=2',playlist]);
+    assert.deepEqual(picked.streams.map(s => s.title),['720p JPN HLS','1080p ENG HLS']);
+    assert.equal(picked.streams[0].headers.Referer,'https://kwik.cx/');
+    assert.equal(picked.subtitle,'https://kwik.cx/english.vtt');
+
+    const paheChallenge = load('AnimePahe', url => url === episode ?
+        '<iframe src="'+kwik+'"></iframe><button data-src="https://kwik.cx/e/other"></button>' :
+        '<title>Just a moment...</title>');
+    assert.deepEqual(await paheChallenge.call('extractStreamUrl',episode),{streams:[],subtitle:''});
+    assert.equal(paheChallenge.calls.length,2);
+    const paheInvalid = load('AnimePahe', () =>
+        '<iframe src="https://example.invalid/ad?next=x.mp4"></iframe><a href="https://kwik.cx/f/download">Download</a>');
+    assert.deepEqual(await paheInvalid.call('extractStreamUrl',episode),{streams:[],subtitle:''});
+    assert.equal(paheInvalid.calls.length,1);
+    const paheDirect = load('AnimePahe', () => '<video src="/episode.mp4"></video>');
+    assert.equal((await paheDirect.call('extractStreamUrl',episode)).streams[0].streamUrl,series.base+'/episode.mp4');
+    assert.equal(paheDirect.calls.length,1);
+
     const hi = load('HiAnime', url => ({status:true, html:url.includes('/list/')
         ? '<a class="ssl-item ep-item" data-number="2" href="https://hianime.fm/watch/show-3?ep=99">'
         : [iframe, playlist].map(link => '<div class="item server-item" data-hash="' +

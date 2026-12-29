@@ -2,10 +2,10 @@
 
 Install the [manifest](https://raw.githubusercontent.com/Pxnkky/Shriox-Anime-Modules/main/AnimePahe/module.json).
 
-## Episode test build 2.2.1
+## Playback test build 2.2.2
 
-Search is unchanged from 2.2.0. For a title with an anime session ID, the module requests pages of releases on the same provider. It uses the release's episode number for display and both the title and release IDs for the watch URL. It retains numbered links on the detail page as a fallback. An unnumbered Watch Now link alone cannot establish an episode list.
+The user confirmed that search and episode listing worked on mobile with 2.2.1. This build leaves those functions unchanged. The player now checks resolution buttons and iframe links for Kwik embed pages, keeps the selected audio and quality labels and looks for explicit HLS or MP4 sources and captions. It skips download pages and does not run fetched scripts.
 
-The release route, response schema and watch URL format are provisional for animepahe.pw. The test environment received HTTP 403 before a live title could be selected. Automated tests use simulated release data. No live playback is claimed.
+Player selection has only been tested with simulated responses. The development environment received HTTP 403 during One Piece search. Playback in Shirox is unconfirmed.
 
-If Shirox prompts for a site check, complete it in the app and open the title again. The module does not collect cookies or verification tokens.
+If Shirox prompts for a site check, complete it in the app and open the episode again. The module does not collect cookies or verification tokens.

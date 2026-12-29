@@ -6,7 +6,7 @@
 // Keep diagnostics free of search terms, episode URLs, cookies and session data.
 function diagnostic(message) {
     if (typeof console !== 'undefined' && typeof console.log === 'function') {
-        console.log('[AnimePahe 2.2.1] ' + message);
+        console.log('[AnimePahe 2.2.2] ' + message);
     }
 }
 
@@ -355,58 +355,104 @@ function uniqueEpisodes(items) {
     }
     return result.sort(function (a, b) { return a.number - b.number; });
 }
-function mediaUrl(candidate, pageUrl) {
-    const url = absoluteUrl(candidate, pageUrl);
-    return /^https?:\/\//i.test(url) && /\.(?:m3u8|mp4)(?:[?#]|$)/i.test(url) ? url : "";
+// AnimePahe's resolution choices and the current player may reference the
+// same embed. Keep its audio and quality label, and request each player once.
+function playerChoices(html) {
+    const choices = new Map();
+    const tags = html.match(/<(?:button|iframe|a)\b[^>]*>/gi) || [];
+    for (const tag of tags) {
+        const raw = getAttribute(tag, "data-src") || (/^<iframe/i.test(tag) ? getAttribute(tag, "src") : "");
+        if (!raw) continue;
+        const url = raw.replace(/^\/\//, "https://");
+        // No short links, download pages or third party ad frames.
+        if (!/^https:\/\/kwik\.(?:cx|si|eu)\/e\/[a-z0-9_-]+\/?(?:\?[^\s"'<>\\]*)?$/i.test(url)) continue;
+        const resolution = getAttribute(tag, "data-resolution").match(/^(\d{3,4})p?$/i);
+        const audio = getAttribute(tag, "data-audio");
+        const label = [resolution && resolution[1] + "p", /^[a-z]{2,3}$/i.test(audio) && audio.toUpperCase()]
+            .filter(Boolean).join(" ");
+        if (!choices.has(url) || label) choices.set(url, { url, label });
+    }
+    return Array.from(choices.values());
 }
-function parseDirectMedia(text, pageUrl) {
-    const streams = [];
-    const subtitles = [];
-    const seenStreams = Object.create(null);
-    const seenSubs = Object.create(null);
-    function addStream(value) {
-        const url = mediaUrl(value, pageUrl);
-        if (!url || seenStreams[url]) return;
-        seenStreams[url] = true;
-        streams.push({ title: /\.mp4(?:[?#]|$)/i.test(url) ? "MP4" : "HLS", streamUrl: url, headers: { "Referer": SOURCE.base + "/" } });
-    }
-    function addSubtitle(value) {
-        const url = absoluteUrl(value, pageUrl);
-        if (!/^https?:\/\//i.test(url) || !/\.(?:vtt|srt)(?:[?#]|$)/i.test(url) || seenSubs[url]) return;
-        seenSubs[url] = true;
-        subtitles.push(url);
-    }
-    const normalized = decodeHtml(String(text || "")).replace(/\\\//g, "/");
-    const mediaRegex = /https?:\/\/[^\s"'<>\\]+?\.(?:m3u8|mp4)(?:\?[^\s"'<>\\]*)?/gi;
-    let match;
-    while ((match = mediaRegex.exec(normalized)) !== null) addStream(match[0].replace(/[),;]+$/, ""));
-    const tagRegex = /<(?:video|source)\b[^>]*>/gi;
-    while ((match = tagRegex.exec(normalized)) !== null) addStream(getAttribute(match[0], "src"));
-    const trackRegex = /<track\b[^>]*>/gi;
-    while ((match = trackRegex.exec(normalized)) !== null) addSubtitle(getAttribute(match[0], "src"));
-    const subRegex = /https?:\/\/[^\s"'<>\\]+?\.(?:vtt|srt)(?:\?[^\s"'<>\\]*)?/gi;
-    while ((match = subRegex.exec(normalized)) !== null) addSubtitle(match[0].replace(/[),;]+$/, ""));
-    const payloads = embeddedJson(normalized);
-    for (let i = 0; i < payloads.length; i++) walkMediaObjects(payloads[i], addStream, addSubtitle, 0);
-    return { streams: streams, subtitles: subtitles };
+
+function playerResource(value, page) {
+    const raw = decodeHtml(value).trim().replace(/\\u0026/gi, "&");
+    const origin = page.match(/^https:\/\/[^/]+/i)[0];
+    if (/^[a-z][a-z0-9+.-]*:/i.test(raw) && !/^https?:\/\//i.test(raw)) return "";
+    if (raw.startsWith("//")) return "https:" + raw;
+    if (raw.startsWith("/")) return origin + raw;
+    return absoluteUrl(raw, page);
 }
-function walkMediaObjects(value, addStream, addSubtitle, depth) {
-    if (depth > 14 || value === null || typeof value !== "object") return;
-    if (Array.isArray(value)) {
-        for (let i = 0; i < value.length; i++) walkMediaObjects(value[i], addStream, addSubtitle, depth + 1);
-        return;
+
+function parsePlayer(html, page, label) {
+    const origin = page.match(/^https:\/\/[^/]+/i)[0];
+    const streams = [], captions = [];
+    const seen = new Set();
+    function source(value) {
+        if (typeof value !== "string" || !value) return;
+        const url = playerResource(value, page);
+        if (!/^https?:\/\/[^/?#\s]+\/[^?#\s"'<>\\]+\.(m3u8|mp4)(?:[?#][^\s"'<>\\]*)?$/i.test(url)) return;
+        if (seen.has(url)) return;
+        seen.add(url);
+        const type = /\.mp4(?:[?#]|$)/i.test(url) ? "MP4" : "HLS";
+        streams.push({ title: label ? label + " " + type : type, streamUrl: url,
+            headers: { Referer: origin + "/", Origin: origin } });
     }
-    for (const key in value) {
-        if (!Object.prototype.hasOwnProperty.call(value, key)) continue;
-        const item = value[key];
-        if (typeof item === "string") {
-            if (/^(?:file|src|source|url|hls|mp4|stream|streamUrl|video)$/i.test(key)) addStream(item);
-            if (/^(?:subtitle|captions?|track|subtitleUrl)$/i.test(key)) addSubtitle(item);
-        } else if (item && typeof item === "object") {
-            walkMediaObjects(item, addStream, addSubtitle, depth + 1);
+    function caption(value, lang) {
+        if (!value) return;
+        const url = playerResource(value, page);
+        if (/^https?:\/\/[^?#\s]+\.(vtt|srt)(?:[?#]\S*)?$/i.test(url)) {
+            captions.push({ url, english: /^en/i.test(lang || "") });
         }
     }
+    for (const tag of html.match(/<(?:video|source|track)\b[^>]*>/gi) || []) {
+        const src = getAttribute(tag, "data-src") || getAttribute(tag, "src");
+        if (/^<track/i.test(tag)) {
+            if (/^(subtitles|captions)$/i.test(getAttribute(tag, "kind"))) {
+                caption(src, getAttribute(tag, "srclang") || getAttribute(tag, "label"));
+            }
+        } else if (!/^<source/i.test(tag) || !/\btype=["'](?:image|audio)\//i.test(tag)) {
+            source(src);
+        }
+    }
+    // Read literal player declarations only. Never execute player scripts.
+    const declarations = /\b(?:source|file|playlist|streamUrl|hls|mp4)["']?\s*[:=]\s*(["'])([^"'\s<>]+)\1/gi;
+    const loads = /\bloadSource\(\s*(["'])([^"'\s<>]+)\1\s*\)/gi;
+    for (const script of html.match(/<script\b[^>]*>[\s\S]*?<\/script>/gi) || []) {
+        if (/^<script\b[^>]*\btype=["'][^"']*json/i.test(script)) continue;
+        for (const pattern of [declarations, loads]) {
+            let match;
+            while ((match = pattern.exec(script))) source(match[2]);
+        }
+    }
+    for (const config of embeddedJson(html)) {
+        if (!config || config.enc) continue;
+        for (const item of [].concat(config.sources || [])) {
+            if (item) source(typeof item === "string" ? item : item.file || item.src || item.url);
+        }
+        if (Array.isArray(config.tracks)) {
+            for (const t of config.tracks) {
+                if (t && t.kind !== "thumbnails") caption(t.file || t.src || t.url, t.label || t.lang);
+            }
+        }
+    }
+    const sub = captions.find(t => t.english) || captions[0];
+    return { streams, subtitle: sub ? sub.url : "" };
 }
+
+async function readKwik(choice) {
+    const res = await fetchv2(choice.url, {
+        Referer: SOURCE.base + "/", Accept: "text/html"
+    }, "GET", null);
+    if (!res || res.ok === false || res.status >= 400) {
+        if (res && [401, 403, 429].includes(Number(res.status))) return { blocked: true };
+        return null;
+    }
+    const html = await res.text();
+    if (/<title>\s*(?:Just a moment|Attention Required!.*Cloudflare)/i.test(html)) return { blocked: true };
+    return parsePlayer(html, choice.url, choice.label);
+}
+
 // Keep Shirox in charge of cookies and browser identity. Never copy a
 // verification token from a page into the manifest, URL or diagnostic log.
 function parsePaheSearch(raw) {
@@ -542,15 +588,37 @@ async function extractEpisodes(url) {
         return "[]";
     }
 }
+
 async function extractStreamUrl(url) {
+    const result = { streams: [], subtitle: "" };
     try {
-        if (!isProviderUrl(url)) return JSON.stringify({ streams: [], subtitle: "" });
-        const html = await fetchText(url);
-        const media = parseDirectMedia(html, url);
-        const result = { streams: media.streams, subtitle: "" };
-        if (media.subtitles.length) result.subtitle = media.subtitles[0];
-        return JSON.stringify(result);
-    } catch (error) {
-        return JSON.stringify({ streams: [], subtitle: "" });
-    }
+        if (!isProviderUrl(url) || !isEpisodeHref(url)) return JSON.stringify(result);
+        const match = pathOf(url).match(/^\/play\/([a-z0-9-]+)\/[a-z0-9-]+\/?$/i);
+        const headers = match ? { Referer: SOURCE.base + "/anime/" + match[1] } : {};
+        const html = await fetchText(url, "GET", null, headers);
+        const local = parsePlayer(html, url, "");
+        if (local.streams.length) return JSON.stringify(local);
+
+        const choices = playerChoices(html);
+        const seen = new Set();
+        for (const choice of choices) {
+            let media;
+            try { media = await readKwik(choice); }
+            catch (_) { continue; }
+            if (!media) continue;
+            if (media.blocked) {
+                diagnostic("Player access was declined.");
+                break;
+            }
+            for (const stream of media.streams) {
+                if (seen.has(stream.streamUrl)) continue;
+                seen.add(stream.streamUrl);
+                if (!result.streams.length) result.subtitle = media.subtitle || local.subtitle;
+                result.streams.push(stream);
+            }
+        }
+        if (!result.streams.length) diagnostic(choices.length ?
+            "No public video in the selected players." : "No supported player on this episode page.");
+    } catch (_) { diagnostic("Could not load episode."); }
+    return JSON.stringify(result);
 }

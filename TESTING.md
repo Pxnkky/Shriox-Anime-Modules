@@ -62,3 +62,9 @@ For device verification, confirm version 2.2.0, search Naruto and One Piece, ope
 The user confirmed that AnimePahe 2.2.0 search worked on mobile but the episode list failed. The new release-list code has fixture coverage for multiple pages, duplicate releases, fractional episode numbers, invalid IDs, interrupted requests, challenges and fallback links. Live AnimePahe search still returned HTTP 403 in the test environment, so its release request and watch URLs require device testing.
 
 Using the 2.2.0 modules and a fetchv2 adapter, search for Aggretsuko returned the Christmas special on HiAnime, Aniyan and ReAnime. Each supplied one episode. The assigned servers responded, but none returned a direct playable source. AniLight search returned HTTP 403 here. Those four builds have not changed.
+
+## One Piece playback retest and AnimePahe 2.2.2
+
+AnimePahe 2.2.1 found episodes on the user's device and failed the One Piece stream test. Build 2.2.2 adds support for Kwik player choices, explicit video declarations, media headers and captions. Mock checks cover multiple resolutions, duplicate URLs, a failed embed, direct MP4, rejected iframe and download links, and stopping at a challenge. The page markup and live playback on animepahe.pw remain unverified.
+
+A fresh One Piece check through the fetchv2 adapter received HTTP 403 during AnimePahe and AniLight search. HiAnime, Aniyan and ReAnime returned 1,180 episodes each. Their assigned players responded for episode 1 but returned no usable plain media link. No player protections were bypassed.
