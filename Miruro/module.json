@@ -1,0 +1,17 @@
+{
+  "sourceName": "Miruro",
+  "iconUrl": "https://miruro.tv/favicon.ico",
+  "author": {
+    "name": "Community"
+  },
+  "version": "1.0.0",
+  "language": "English",
+  "baseUrl": "https://miruro.tv",
+  "searchBaseUrl": "https://miruro.tv/search?keyword=",
+  "scriptUrl": "https://raw.githubusercontent.com/YOUR_USERNAME/shirox-six-separate-modules/main/miruro/module.js",
+  "type": "anime",
+  "streamType": "HLS",
+  "asyncJS": true,
+  "softsub": true,
+  "supportsShirox": true
+}

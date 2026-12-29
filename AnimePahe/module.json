@@ -1,0 +1,17 @@
+{
+  "sourceName": "AnimePahe",
+  "iconUrl": "https://animepahe.pw/favicon.ico",
+  "author": {
+    "name": "Community"
+  },
+  "version": "1.0.0",
+  "language": "English",
+  "baseUrl": "https://animepahe.pw",
+  "searchBaseUrl": "https://animepahe.pw/?q=",
+  "scriptUrl": "https://raw.githubusercontent.com/YOUR_USERNAME/shirox-six-separate-modules/main/animepahe/module.js",
+  "type": "anime",
+  "streamType": "HLS",
+  "asyncJS": true,
+  "softsub": true,
+  "supportsShirox": true
+}

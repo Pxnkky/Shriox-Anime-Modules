@@ -1,0 +1,17 @@
+{
+  "sourceName": "Re:ANIME",
+  "iconUrl": "https://reanime.cz/favicon.ico",
+  "author": {
+    "name": "Community"
+  },
+  "version": "1.0.0",
+  "language": "English",
+  "baseUrl": "https://reanime.cz",
+  "searchBaseUrl": "https://reanime.cz/search?q=",
+  "scriptUrl": "https://raw.githubusercontent.com/YOUR_USERNAME/shirox-six-separate-modules/main/reanime/module.js",
+  "type": "anime",
+  "streamType": "HLS",
+  "asyncJS": true,
+  "softsub": true,
+  "supportsShirox": true
+}
