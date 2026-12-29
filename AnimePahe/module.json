@@ -6,7 +6,7 @@
     "url": "https://github.com/Pxnkky"
   },
   "description": "Independent Shirox anime source module for AnimePahe.",
-  "version": "2.1.0",
+  "version": "2.2.0",
   "language": "English (SUB/DUB)",
   "baseUrl": "https://animepahe.pw",
   "searchBaseUrl": "https://animepahe.pw/api?m=search&q=%s",

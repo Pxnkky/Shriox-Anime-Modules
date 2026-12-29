@@ -3,6 +3,13 @@
 // global async searchResults / extractDetails / extractEpisodes / extractStreamUrl,
 // using fetchv2 and returning JSON strings.
 
+// Keep diagnostics free of search terms, episode URLs, cookies and session data.
+function diagnostic(message) {
+    if (typeof console !== 'undefined' && typeof console.log === 'function') {
+        console.log('[AnimePahe 2.2.0] ' + message);
+    }
+}
+
 const SOURCE = {
     "id": "animepahe",
     "name": "AnimePahe",
@@ -19,24 +26,19 @@ const SOURCE = {
 };
 
 const REQUEST_HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
     "Accept": "text/html,application/xhtml+xml,application/json;q=0.9,*/*;q=0.8",
     "Accept-Language": "en-US,en;q=0.9",
     "Referer": SOURCE.base + "/",
     "Origin": SOURCE.base
 };
 
-function hostOf(url) {
-    const match = String(url || "").match(/^https?:\/\/([^/:?#]+)/i);
-    return match ? match[1].toLowerCase().replace(/^www\./, "") : "";
-}
 function pathOf(url) {
     const value = String(url || "").replace(/^https?:\/\/[^/]+/i, "");
     const path = (value.split(/[?#]/)[0] || "/");
     return path.charAt(0) === "/" ? path : "/" + path;
 }
 function isProviderUrl(url) {
-    return hostOf(url) === SOURCE.host;
+    return /^https:\/\/(?:www\.)?animepahe\.pw\//i.test(String(url || ''));
 }
 function absoluteUrl(value, baseUrl) {
     if (!value) return "";
@@ -50,15 +52,27 @@ function absoluteUrl(value, baseUrl) {
     return directory + url;
 }
 async function fetchText(url, method, body, extraHeaders) {
-    if (!isProviderUrl(url)) throw new Error("Blocked request outside provider domain: " + hostOf(url));
+    if (!isProviderUrl(url)) throw new Error("Invalid provider URL");
     const headers = {};
     let key;
     for (key in REQUEST_HEADERS) headers[key] = REQUEST_HEADERS[key];
     if (extraHeaders) for (key in extraHeaders) headers[key] = extraHeaders[key];
     const response = await fetchv2(url, headers, method || "GET", typeof body === "undefined" ? null : body);
-    if (!response || typeof response.text !== "function") return "";
-    if (response.ok === false || response.status >= 400) throw new Error("HTTP " + response.status + " for " + url);
-    return await response.text();
+    if (!response) throw new Error("Network unavailable");
+    if (response.ok === false || response.status >= 400) {
+        const error = new Error("Provider request failed");
+        error.status = Number(response.status);
+        diagnostic("Provider HTTP " + (error.status || "unavailable"));
+        throw error;
+    }
+    const raw = typeof response.text === "function" ? await response.text() : JSON.stringify(await response.json());
+    if (/<title>\s*(?:Just a moment|Attention Required!.*Cloudflare)/i.test(raw)) {
+        const error = new Error("Cloudflare challenge");
+        error.status = 403;
+        diagnostic("Open the provider in Shirox for verification, then retry.");
+        throw error;
+    }
+    return raw;
 }
 function decodeHtml(value) {
     return String(value || "")
@@ -393,41 +407,50 @@ function walkMediaObjects(value, addStream, addSubtitle, depth) {
         }
     }
 }
-// The existing search API route returns raw JSON when available. Keep
-// the HTML routes for deployments that still render the catalogue.
+// Keep Shirox in charge of cookies and browser identity. Never copy a
+// verification token from a page into the manifest, URL or diagnostic log.
 function parsePaheSearch(raw) {
-    const page = JSON.parse(raw);
-    if (!page || !Array.isArray(page.data)) return [];
+    const text = String(raw || "").trim();
+    if (text.startsWith("<")) return parseSearchPage(text).filter(row => row.image);
+    const page = JSON.parse(text);
+    const items = Array.isArray(page) ? page : page && page.data;
+    if (!Array.isArray(items)) return [];
     const results = [];
     const seen = new Set();
-    for (const item of page.data) {
-        if (!item || !/^[a-z0-9-]+$/i.test(item.session || "")) continue;
-        const title = cleanTitle(item.title);
-        const image = absoluteUrl(item.poster, SOURCE.base + "/");
-        if (!title || !image || seen.has(item.session)) continue;
-        seen.add(item.session);
-        results.push({ title, image, href: SOURCE.base + "/anime/" + item.session });
+    for (const item of items) {
+        if (!item) continue;
+        const title = objectTitle(item);
+        const image = objectImage(item);
+        const href = /^[a-z0-9-]+$/i.test(item.session || "")
+            ? SOURCE.base + "/anime/" + item.session : objectHref(item);
+        if (!title || !image || !isAnimeHref(href) || seen.has(href)) continue;
+        seen.add(href);
+        results.push({ title, image, href });
     }
     return results;
 }
 
 async function searchResults(keyword) {
-    try {
-        const query = String(keyword || "").trim();
-        if (!query) return JSON.stringify([]);
-        for (let i = 0; i < SOURCE.searchPaths.length; i++) {
-            const url = SOURCE.base + SOURCE.searchPaths[i] + encodeURIComponent(query);
-            try {
-                const html = await fetchText(url);
-                const results = SOURCE.searchPaths[i].startsWith("/api?") ? parsePaheSearch(html) : parseSearchPage(html);
-                if (results.length) return JSON.stringify(results);
-            } catch (e) { /* try the next first-party search route */ }
+    const query = String(keyword || "").trim();
+    if (!query) return "[]";
+    for (const path of SOURCE.searchPaths) {
+        try {
+            const url = SOURCE.base + path + encodeURIComponent(query);
+            const headers = path.startsWith("/api?") ? {
+                "Accept": "application/json",
+                "X-Requested-With": "XMLHttpRequest"
+            } : {};
+            const raw = await fetchText(url, "GET", null, headers);
+            const results = parsePaheSearch(raw);
+            if (results.length) return JSON.stringify(results);
+        } catch (error) {
+            if ([401, 403, 429].includes(error.status)) return "[]";
         }
-        return JSON.stringify([]);
-    } catch (error) {
-        return JSON.stringify([]);
     }
+    diagnostic("Search returned no usable title, image and detail URL.");
+    return "[]";
 }
+
 async function extractDetails(url) {
     const fallback = { description: "", aliases: "", airdate: "" };
     try {

@@ -40,3 +40,19 @@ I observed English captions in Aniyan's Naruto player and HiAnime's One Piece pl
 - ReAnime checks the selected episode's watch API for direct episode links before the Flix lookup. The tested responses lacked direct media and FlixCloud uses a protected manifest.
 - Successful direct source cases in the regression tests are synthetic. The module tests used a fetchv2 adapter. The Shirox app was unavailable. Protected player payloads and HTML are never returned as video.
 - The alternate download pages led to Cloudflare-blocked Kwik pages. AnimePahe and Miruro still returned HTTP 403 at their homepages. No Miruro files changed. AniLight's previous guest session rejection remains unresolved.
+
+## 2.2.0 personal test builds
+
+Only HiAnime, ReAnime, Aniyan, AnimePahe and AniLight changed. Device testing is pending. The latest provider checks used a JavaScript test harness with a curl-backed fetchv2 adapter. No verified Shirox playback yet.
+
+| Module | Naruto / One Piece / a search hits | Episode 1 checks |
+| --- | --- | --- |
+| HiAnime | 28 / 30 / 30 | ZokoAnime and MegaPlay returned no plain source for either show |
+| ReAnime | 36 / 36 / 36 | FlixCloud returned no plain source for either show |
+| Aniyan | 21 / 21 / 21 | MegaPlay returned protected sources for both shows |
+| AnimePahe | HTTP 403 on Naruto | Blocked before selecting a title |
+| AniLight | HTTP 403 on Naruto | Blocked before selecting a title |
+
+The three responsive catalogues returned descriptions and 220 Naruto and 1,180 One Piece episodes. The modules check the assigned players for explicit HTML video and JWPlayer sources. Successful direct media parsing, AniLight backup handling and retry after manual approval were tested with fixtures only.
+
+For device verification, confirm version 2.2.0, search Naruto and One Piece, open each title and try episode 1. If Shirox offers manual Cloudflare verification, complete it inside the app and repeat the failed operation. Session sharing with fetchv2 is unconfirmed. If an error persists, record the provider, title, failing step and error message. Keep cookies, tokens and signed links private.

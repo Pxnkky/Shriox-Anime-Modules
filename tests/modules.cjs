@@ -109,15 +109,68 @@ async function test() {
 
     const sub = 'https://example.invalid/en.vtt';
     const light = load('AniLight', url => {
+        if (url.includes('/watch/')) return {id:18};
         if (url.endsWith('/session')) return {sessionToken:'guest'};
         if (url.includes('language=dub')) throw new Error('Unavailable');
         return {sources:[{url:[iframe,playlist]}],tracks:[{kind:'captions',file:sub}]};
     });
     const player = await light.call('extractStreamUrl',light.base + '/watch/show?ep=2');
-    assert.equal(light.calls[0].method, 'POST');
-    assert.equal(light.calls[1].headers['x-source-session'], 'guest');
+    assert.equal(light.calls[1].method, 'POST');
+    assert.equal(light.calls[2].headers['x-source-session'], 'guest');
     assert.deepEqual(player.streams.map(s => s.streamUrl), [playlist]);
     assert.equal(player.subtitle,sub);
+    assert(light.calls[2].url.includes('/sources?id=18&episode=2&language=sub'));
+    // A browser challenge must stop retries. The next user-initiated call
+    // can use the new session if the host shares it.
+    let approved = false;
+    const manual = load('AnimePahe', () => approved ?
+        [{title:'Test', poster, url:'/anime/from-site'}] :
+        '<html><title>Just a moment...</title></html>');
+    assert.deepEqual(await manual.call('searchResults','Naruto'),[]);
+    assert.equal(manual.calls.length,1);
+    assert(!('User-Agent' in manual.calls[0].headers));
+    assert(!('Cookie' in manual.calls[0].headers));
+    assert.equal(manual.calls[0].headers.Accept,'application/json');
+    approved = true;
+    assert.equal((await manual.call('searchResults','Naruto'))[0].href,manual.base+'/anime/from-site');
+
+    const zoko = 'https://zokoanime.video/stream/mal/20/1/sub';
+    const hiEmbed = load('HiAnime', url => url === zoko
+        ? '<video><source src="/episode.mp4"><track kind="captions" src="/sub.vtt"></video>'
+        : {status:true,html:'<div class="server-item" data-hash="'+Buffer.from(zoko).toString('base64')+'">'});
+    const hiVideo = await hiEmbed.call('extractStreamUrl',hiEmbed.base+'/watch/test?ep=3');
+    assert.equal(hiVideo.streams[0].streamUrl,'https://zokoanime.video/episode.mp4');
+    assert.equal(hiVideo.subtitle,'https://zokoanime.video/sub.vtt');
+    const flix = 'https://flixcloud.cc/e/video?v=1';
+    const flixTest = load('ReAnime', url => url === flix
+        ? '<script>setup({sources:[{file:"'+playlist+'"}]})</script>'
+        : {episode_links:[{dataLink:flix},{dataLink:flix}]});
+    const flixResult = await flixTest.call('extractStreamUrl',flixTest.base+'/watch/show?ep=1');
+    assert.equal(flixResult.streams[0].streamUrl,playlist);
+    assert.equal(flixTest.calls.length,2);
+    assert.equal(flixResult.streams[0].headers.Origin,'https://flixcloud.cc');
+    const mpTest = load('Aniyan', url => {
+        if (url.includes('/data/anime')) return {anime:[{slug:'test',chapters:[{chapter_number:'1',id:9}]}]};
+        if (url.includes('/data/servers')) return {ok:true,chapter_id:9,servers:{sub:[null,{link:video}]}};
+        if (url.includes('/stream/s-2/')) return embedTag;
+        return {sources:[{url:'/master.m3u8'}],tracks:[{kind:'captions',url:'/en.vtt'}]};
+    });
+    const mp = await mpTest.call('extractStreamUrl',mpTest.base+'/watch/test/1');
+    assert.equal(mp.streams[0].streamUrl,mega+'/master.m3u8');
+    assert.equal(mp.subtitle,mega+'/en.vtt');
+    const gated = load('AniLight', url => url.includes('/watch/') ? {id:18} : '<title>Just a moment...</title>');
+    assert.deepEqual((await gated.call('extractStreamUrl',gated.base+'/watch/test?ep=1')).streams, []);
+    assert.equal(gated.calls.length,2);
+    const backup = load('AniLight', url => {
+        if (url.includes('/watch/')) throw new Error('Metadata unavailable');
+        if (url.endsWith('/session')) return {sessionToken:'guest'};
+        if (!url.includes('language=sub&backup=true')) return {sources:[]};
+        return {sources:[null,{url:'/fallback.m3u8'}],tracks:[{file:'/english.vtt'}]};
+    });
+    const recovered = await backup.call('extractStreamUrl',backup.base+'/watch/show?ep=2');
+    assert(backup.calls[3].url.includes('/sources?slug=show&episode=2&language=sub&backup=true'));
+    assert.equal(recovered.streams[0].streamUrl,'https://api.anilight.live/fallback.m3u8');
+    assert.equal(recovered.subtitle,'https://api.anilight.live/english.vtt');
     console.log('Six manifests and script interfaces, offline errors and provider fixtures passed.');
 }
 test().catch(error => { console.error(error); process.exitCode = 1; });

@@ -1,4 +1,11 @@
 // Shirox loads each provider as a standalone script.
+// Keep diagnostics free of search terms, episode URLs, cookies and session data.
+function diagnostic(message) {
+    if (typeof console !== 'undefined' && typeof console.log === 'function') {
+        console.log('[HiAnime 2.2.0] ' + message);
+    }
+}
+
 const BASE = 'https://hianime.fm';
 const API = BASE;
 const HEADERS = { Referer: BASE + '/', Origin: BASE, Accept: 'application/json, text/html' };
@@ -6,12 +13,24 @@ const HEADERS = { Referer: BASE + '/', Origin: BASE, Accept: 'application/json, 
 async function request(path, headers, body) {
     const res = await fetchv2(API + path, Object.assign({}, HEADERS, headers),
         body === undefined ? 'GET' : 'POST', body === undefined ? null : body);
-    if (!res || res.ok === false || res.status >= 400) throw new Error('Provider request failed');
-    return res.text();
+    if (!res || res.ok === false || res.status >= 400) {
+        const error = new Error('Provider request failed');
+        error.status = res && res.status;
+        diagnostic('Provider HTTP ' + (error.status || 'unavailable'));
+        throw error;
+    }
+    const text = typeof res.text === 'function' ? await res.text() : JSON.stringify(await res.json());
+    if (/<title>\s*(?:Just a moment|Attention Required!.*Cloudflare)/i.test(text)) {
+        diagnostic('Cloudflare challenge. Open the provider in Shirox, then retry.');
+        const error = new Error('Challenge');
+        error.status = 403;
+        throw error;
+    }
+    return text;
 }
 
 async function json(path, headers, body) {
-    return JSON.parse(await request(path, headers, body));
+    return JSON.parse(await request(path, Object.assign({ Accept: 'application/json' }, headers), body));
 }
 
 function clean(value) {
@@ -38,6 +57,43 @@ function episodes(rows) {
     }).sort((a, b) => a.number - b.number));
 }
 
+// Only read explicit player sources. Never evaluate scripts or treat a player URL as media.
+function playerURL(value, origin) {
+    const url = String(value || '').trim().replace(/\\\//g, '/').replace(/&amp;|\\u0026/gi, '&');
+    if (url.startsWith('//')) return 'https:' + url;
+    return url.startsWith('/') ? origin + url : url;
+}
+
+function publicSources(html, origin, title) {
+    const rows = [], tracks = [];
+    const headers = { Referer: origin + '/', Origin: origin };
+    function add(value) {
+        const url = playerURL(value, origin);
+        if (isMedia(url)) rows.push({ title, url, headers, tracks });
+    }
+    function attribute(tag, name) {
+        const match = tag.match(new RegExp('\\s' + name + '\\s*=\\s*(["\x27])([^"\x27]+)\\1', 'i'));
+        return match ? match[2] : '';
+    }
+    for (const block of html.match(/<video\b[^>]*>[\s\S]*?<\/video>/gi) || []) {
+        for (const tag of block.match(/<(?:video|source|track)\b[^>]*>/gi) || []) {
+            const src = attribute(tag, 'src') || attribute(tag, 'data-src');
+            if (/^<track/i.test(tag)) {
+                if (/^(captions|subtitles)$/i.test(attribute(tag, 'kind'))) {
+                    tracks.push({ file: playerURL(src, origin), label: attribute(tag, 'label') || attribute(tag, 'srclang') });
+                }
+            } else add(src);
+        }
+    }
+    // AniDB-style JWPlayer source arrays, scoped to file fields inside the array.
+    for (const list of html.match(/["']?\bsources["']?\s*:\s*\[[^\]]*\]/gi) || []) {
+        const files = /["']?\bfile["']?\s*:\s*(["'])([^"']+)\1/gi;
+        let m;
+        while ((m = files.exec(list))) add(m[2]);
+    }
+    return rows;
+}
+
 function isMedia(url) {
     return typeof url === 'string' && /^https?:\/\/[^/?#\s]+\/[^?#\s]*\.(m3u8|mp4)([?#]\S*)?$/i.test(url);
 }
@@ -52,7 +108,7 @@ function media(rows, tracks) {
         seen.add(url);
         streams.push({ title: row.title, streamUrl: url, headers: row.headers || { Referer: BASE + '/', Origin: BASE } });
     }
-    const captions = (tracks || []).filter(t => t && t.kind !== 'thumbnails' &&
+    const captions = (Array.isArray(tracks) ? tracks : []).filter(t => t && t.kind !== 'thumbnails' &&
         /^https?:\/\/[^?#\s]+\.(vtt|srt)([?#]\S*)?$/i.test(t.file || t.url));
     const sub = captions.find(t => /^en/i.test(t.label || t.lang)) || captions[0];
     return JSON.stringify({ streams, subtitle: streams.length && sub ? sub.file || sub.url : '' });
@@ -149,7 +205,10 @@ async function megaPlayer(row) {
     const embed = row.url;
     const page = await fetchv2(embed, { Referer: BASE + '/', Accept: 'text/html' }, 'GET', null);
     if (!page || page.ok === false || page.status >= 400) return [];
-    const tag = (await page.text()).match(/<div\b[^>]*\sid="megaplay-player"[^>]*>/i);
+    const html = await page.text();
+    const direct = publicSources(html, MEGA, row.title);
+    if (direct.length) return direct;
+    const tag = html.match(/<div\b[^>]*\sid="megaplay-player"[^>]*>/i);
     const id = tag && tag[0].match(/\sdata-id="(\d+)"/);
     if (!id) return [];
 
@@ -159,15 +218,28 @@ async function megaPlayer(row) {
         Referer: embed, Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest'
     }, 'GET', null);
     if (!response || response.ok === false || response.status >= 400) return [];
-    const data = JSON.parse(await response.text());
+    const data = typeof response.json === 'function' ? await response.json() : JSON.parse(await response.text());
     // e1-player handles both plain sources and protected player-only payloads.
-    if (!data || data.error || data.enc || !data.sources) return [];
+    if (data && data.enc) {
+        diagnostic('MegaPlay returned a protected source.');
+        return [];
+    }
+    if (!data || data.error || !data.sources) return [];
     return [].concat(data.sources).filter(Boolean).map(source => ({
         title: row.title,
-        url: typeof source === 'string' ? source : source.file,
-        tracks: Array.isArray(data.tracks) ? data.tracks : [],
+        url: playerURL(typeof source === 'string' ? source : source.file || source.url, MEGA),
+        tracks: Array.isArray(data.tracks) ? data.tracks.filter(Boolean).map(t => ({
+            kind: t.kind, label: t.label || t.lang, file: playerURL(t.file || t.url, MEGA)
+        })) : [],
         headers: { Referer: MEGA + '/', Origin: MEGA }
     })).filter(item => isMedia(item.url));
+}
+
+async function zokoPlayer(row) {
+    const origin = 'https://zokoanime.video';
+    const page = await fetchv2(row.url, { Referer: BASE + '/', Accept: 'text/html' }, 'GET', null);
+    if (!page || page.ok === false || page.status >= 400) return [];
+    return publicSources(await page.text(), origin, row.title);
 }
 
 async function resolveServers(rows) {
@@ -176,11 +248,16 @@ async function resolveServers(rows) {
     const seen = new Set();
     const jobs = [];
     for (const row of rows) {
-        if (seen.has(row.url)) continue;
+        if (!row.url || seen.has(row.url)) continue;
         seen.add(row.url);
-        jobs.push(megaPlayer(row).catch(() => []));
+        if (/^https:\/\/zokoanime\.video\/stream\/mal\/\d+\/[\d.]+\/(sub|dub)(\?s=backup)?$/.test(row.url)) {
+            jobs.push(zokoPlayer(row).catch(() => []));
+        } else {
+            jobs.push(megaPlayer(row).catch(() => []));
+        }
     }
     const resolved = [].concat(...await Promise.all(jobs));
+    if (!resolved.length) diagnostic('No public HLS or MP4 in the assigned players.');
     return media(resolved, resolved.length ? resolved[0].tracks : []);
 }
 
