@@ -8,7 +8,7 @@
   "language": "English",
   "baseUrl": "https://miruro.tv",
   "searchBaseUrl": "https://miruro.tv/search?keyword=",
-  "scriptUrl": "https://raw.githubusercontent.com/YOUR_USERNAME/shirox-six-separate-modules/main/miruro/module.js",
+  "scriptUrl": "https://raw.githubusercontent.com/Pxnkky/Shriox-Anime-Modules/main/Miruro/module.js",
   "type": "anime",
   "streamType": "HLS",
   "asyncJS": true,
