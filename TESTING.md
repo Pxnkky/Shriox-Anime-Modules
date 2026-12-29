@@ -56,3 +56,9 @@ Only HiAnime, ReAnime, Aniyan, AnimePahe and AniLight changed. Device testing is
 The three responsive catalogues returned descriptions and 220 Naruto and 1,180 One Piece episodes. The modules check the assigned players for explicit HTML video and JWPlayer sources. Successful direct media parsing, AniLight backup handling and retry after manual approval were tested with fixtures only.
 
 For device verification, confirm version 2.2.0, search Naruto and One Piece, open each title and try episode 1. If Shirox offers manual Cloudflare verification, complete it inside the app and repeat the failed operation. Session sharing with fetchv2 is unconfirmed. If an error persists, record the provider, title, failing step and error message. Keep cookies, tokens and signed links private.
+
+## AnimePahe 2.2.1 and the Aggretsuko special
+
+The user confirmed that AnimePahe 2.2.0 search worked on mobile but the episode list failed. The new release-list code has fixture coverage for multiple pages, duplicate releases, fractional episode numbers, invalid IDs, interrupted requests, challenges and fallback links. Live AnimePahe search still returned HTTP 403 in the test environment, so its release request and watch URLs require device testing.
+
+Using the 2.2.0 modules and a fetchv2 adapter, search for Aggretsuko returned the Christmas special on HiAnime, Aniyan and ReAnime. Each supplied one episode. The assigned servers responded, but none returned a direct playable source. AniLight search returned HTTP 403 here. Those four builds have not changed.

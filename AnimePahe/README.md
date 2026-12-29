@@ -1,12 +1,11 @@
-# AnimePahe Shirox module v2.0.0
+# AnimePahe for Shirox
 
-- Manifest: `module.json`
-- Script: `module.js`
-- Search base: `https://animepahe.pw/?q=`
-- Script URL: `https://raw.githubusercontent.com/Pxnkky/Shriox-Anime-Modules/main/AnimePahe/module.js`
+Install the [manifest](https://raw.githubusercontent.com/Pxnkky/Shriox-Anime-Modules/main/AnimePahe/module.json).
 
-## Implementation notes
+## Episode test build 2.2.1
 
-The supplied animepahe.pw host did not return an inspectable page during rebuilding. The module tries the common query-string page and API-shaped search route on that same host only.
+Search is unchanged from 2.2.0. For a title with an anime session ID, the module requests pages of releases on the same provider. It uses the release's episode number for display and both the title and release IDs for the watch URL. It retains numbered links on the detail page as a fallback. An unnumbered Watch Now link alone cannot establish an episode list.
 
-The module uses Shirox's `fetchv2(url, headers, method, body)` bridge and returns JSON strings from all four global anime functions. It does not call other catalogue APIs or use third-party mirrors. A playable stream is returned only when a direct HLS/MP4 URL is exposed by the provider page or its first-party API response; external iframe pages are not crawled.
+The release route, response schema and watch URL format are provisional for animepahe.pw. The test environment received HTTP 403 before a live title could be selected. Automated tests use simulated release data. No live playback is claimed.
+
+If Shirox prompts for a site check, complete it in the app and open the title again. The module does not collect cookies or verification tokens.

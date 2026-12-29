@@ -46,6 +46,50 @@ async function test() {
     assert.deepEqual(await pahe.call('searchResults','Test'),
         [{title:'Test', image:poster, href:pahe.base + '/anime/show-1'}]);
 
+    // Synthetic AnimePahe release data. Exercise the complete handoff from
+    // search, preserving the show and release identifiers across pages.
+    const series = load('AnimePahe', url => {
+        const q = new URL(url).searchParams;
+        if (q.get('m') === 'search') return {data:[{title:'Naruto', poster, session:'series-id'}]};
+        if (q.get('m') !== 'release') throw new Error('Unexpected request');
+        if (q.get('page') === '1') return {
+            current_page:1, last_page:'2', data:[
+                {episode:'2',session:'second'}, {episode:1,session:'first'}, null,
+                {episode:3,session:'../different'}, {session:'unnumbered'}, {episode:5}
+            ]
+        };
+        return {current_page:2,last_page:2,data:[
+            {episode:'2',session:'second'}, {episode:'2.5',session:'special'}
+        ]};
+    });
+    const [show] = await series.call('searchResults','Naruto');
+    const releases = await series.call('extractEpisodes',show.href);
+    assert.deepEqual(releases,[
+        {number:1,href:series.base+'/play/series-id/first'},
+        {number:2,href:series.base+'/play/series-id/second'},
+        {number:2.5,href:series.base+'/play/series-id/special'}
+    ]);
+    assert.equal(series.calls.length,3);
+    assert.equal(series.calls[1].headers.Referer,show.href);
+    assert.equal(new URL(series.calls[2].url).searchParams.get('id'),'series-id');
+    const retry = load('AnimePahe', () => '<title>Just a moment...</title>');
+    assert.deepEqual(await retry.call('extractEpisodes',show.href),[]);
+    assert.equal(retry.calls.length,1);
+    const partial = load('AnimePahe', url => {
+        if (url.endsWith('page=2')) throw new Error('offline');
+        return {current_page:1,last_page:12,data:[{episode:'4',session:'four'}]};
+    });
+    assert.deepEqual(await partial.call('extractEpisodes',show.href),[
+        {number:4,href:series.base+'/play/series-id/four'}
+    ]);
+    assert.equal(partial.calls.length,2);
+    const fallback = load('AnimePahe', url => url.includes('m=release') ? {data:[]} :
+        '<a href="/anime/other">Watch Now</a><a href="/play/other/episode-id">Episode 1</a>' +
+        '<a href="/play/series-id/id-500">Watch Now</a><a href="/play/series-id/three">Episode 3</a>');
+    assert.deepEqual(await fallback.call('extractEpisodes',show.href),[
+        {number:3,href:series.base+'/play/series-id/three'}
+    ]);
+
     const hi = load('HiAnime', url => ({status:true, html:url.includes('/list/')
         ? '<a class="ssl-item ep-item" data-number="2" href="https://hianime.fm/watch/show-3?ep=99">'
         : [iframe, playlist].map(link => '<div class="item server-item" data-hash="' +

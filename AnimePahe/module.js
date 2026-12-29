@@ -6,7 +6,7 @@
 // Keep diagnostics free of search terms, episode URLs, cookies and session data.
 function diagnostic(message) {
     if (typeof console !== 'undefined' && typeof console.log === 'function') {
-        console.log('[AnimePahe 2.2.0] ' + message);
+        console.log('[AnimePahe 2.2.1] ' + message);
     }
 }
 
@@ -130,6 +130,7 @@ function parseNumber(text, href) {
     const path = pathOf(href);
     const pathMatch = path.match(/(?:episode|ep)[\/-]?(\d+(?:\.\d+)?)(?:[\/?#-]|$)/i);
     if (pathMatch) return Number(pathMatch[1]);
+    if (path.startsWith("/play/")) return null;
     const tail = path.match(/-(\d+(?:\.\d+)?)\/?$/);
     return tail ? Number(tail[1]) : null;
 }
@@ -238,8 +239,7 @@ function parseEpisodeAnchors(html) {
         if (!href || !isEpisodeHref(href)) continue;
         const inner = block.slice(open[0].length).replace(/<\/a>\s*$/i, "");
         const label = stripHtml(inner) || getAttribute(open[0], "title") || getAttribute(open[0], "aria-label");
-        let number = parseNumber(label, href);
-        if (number === null && /watch\s+now/i.test(label)) number = 1;
+        const number = parseNumber(label, href);
         if (number === null || number <= 0) continue;
         const key = href.split("#")[0];
         if (seen[key]) continue;
@@ -461,36 +461,85 @@ async function extractDetails(url) {
         return JSON.stringify([fallback]);
     }
 }
+// Search provides the show session. Each release has its own playback session.
+// An episode number is a label, never a substitute for either identifier.
+function showSession(url) {
+    const m = pathOf(url).match(/^\/anime\/([a-z0-9-]+)\/?$/i);
+    return m ? m[1] : "";
+}
+
+function releaseRows(data, show) {
+    const rows = [];
+    if (!Array.isArray(data)) return rows;
+    for (const release of data) {
+        if (!release || typeof release.session !== "string" || !/^[a-z0-9-]+$/i.test(release.session)) continue;
+        if (!/^\d+(?:\.\d+)?$/.test(String(release.episode))) continue;
+        const number = Number(release.episode);
+        if (!isFinite(number) || number <= 0) continue;
+        rows.push({ number, href: SOURCE.base + "/play/" + show + "/" + release.session });
+    }
+    return rows;
+}
+
+async function releaseList(show) {
+    const base = SOURCE.base + "/api?m=release&id=" + encodeURIComponent(show) + "&sort=episode_asc&page=";
+    const headers = {
+        "Accept": "application/json",
+        "X-Requested-With": "XMLHttpRequest",
+        "Referer": SOURCE.base + "/anime/" + show
+    };
+    const rows = [], seen = new Set();
+    // Request subsequent pages only when the response advertises them.
+    // Bound requests even when a provider reports a corrupt last_page.
+    for (let page = 1; page <= 50; page++) {
+        let result;
+        try {
+            result = JSON.parse(await fetchText(base + page, "GET", null, headers));
+        } catch (error) {
+            if (!rows.length && [401, 403, 429].includes(error.status)) throw error;
+            if (rows.length) diagnostic("Release pagination interrupted. Returning available episodes.");
+            break;
+        }
+        if (!result || !Array.isArray(result.data) || !result.data.length) break;
+        if (result.current_page != null && Number(result.current_page) !== page) break;
+        const previous = rows.length;
+        for (const item of releaseRows(result.data, show)) {
+            if (seen.has(item.href)) continue;
+            seen.add(item.href);
+            rows.push(item);
+        }
+        if (rows.length === previous) break;
+        const last = Number(result.last_page);
+        if (!Number.isSafeInteger(last) || page >= last) break;
+    }
+    return rows.sort((a, b) => a.number - b.number);
+}
+
 async function extractEpisodes(url) {
     try {
-        if (!isProviderUrl(url)) return JSON.stringify([]);
-        let html = await fetchText(url);
-        let episodes = parseEpisodeAnchors(html);
-        const payloads = embeddedJson(html);
-        const objectEpisodes = [];
-        for (let i = 0; i < payloads.length; i++) parseEpisodeObjects(payloads[i], objectEpisodes, 0);
-        episodes = uniqueEpisodes(episodes.concat(objectEpisodes));
-        const current = parseCurrentEpisode(url, html);
-        if (current && !episodes.some(function (item) { return item.href === current.href; })) episodes.push(current);
-        if (!episodes.length) {
-            // Some detail pages expose only a single “Watch Now” link.
-            const anchors = /<a\b[^>]*>[\s\S]*?<\/a>/gi;
-            let match;
-            while ((match = anchors.exec(String(html || ""))) !== null) {
-                const block = match[0];
-                const open = block.match(/^<a\b[^>]*>/i);
-                if (!open) continue;
-                const label = stripHtml(block.slice(open[0].length));
-                const href = absoluteUrl(getAttribute(open[0], "href"), SOURCE.base + "/");
-                if (/watch\s+now/i.test(label) && href && isProviderUrl(href)) {
-                    episodes.push({ href: href, number: 1 });
-                    break;
-                }
-            }
+        if (!isProviderUrl(url)) return "[]";
+        const show = showSession(url);
+        if (show) {
+            const releases = await releaseList(show);
+            if (releases.length) return JSON.stringify(releases);
         }
-        return JSON.stringify(uniqueEpisodes(episodes));
+
+        // Keep existing numbered page links when no release list is available.
+        const html = await fetchText(url);
+        const episodes = parseEpisodeAnchors(html);
+        for (const payload of embeddedJson(html)) {
+            if (show && payload) episodes.push(...releaseRows(payload.data, show));
+            parseEpisodeObjects(payload, episodes, 0);
+        }
+        const current = parseCurrentEpisode(url, html);
+        if (current) episodes.push(current);
+        const own = episodes.filter(ep => {
+            if (!show || !pathOf(ep.href).startsWith("/play/")) return true;
+            return pathOf(ep.href).startsWith("/play/" + show + "/");
+        });
+        return JSON.stringify(uniqueEpisodes(own));
     } catch (error) {
-        return JSON.stringify([]);
+        return "[]";
     }
 }
 async function extractStreamUrl(url) {
