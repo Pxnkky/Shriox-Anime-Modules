@@ -116,6 +116,15 @@ async function extractStreamUrl(url) {
     try {
         const match = String(url).slice(BASE.length).match(/^\/watch\/([\w-]+)\?ep=(\d+(?:\.\d+)?)(?:&|$)/);
         if (!match || !url.startsWith(BASE + '/')) return media([]);
+        // The watch API can include episode_links on episode changes.
+        // Keep the separate Flix lookup for shows that only expose embeds.
+        try {
+            const episode = await json('/api/v1/watch/' + match[1] + '?ep=' + match[2] + '&tz=UTC');
+            const links = (episode.episode_links || []).filter(s => s && isMedia(s.dataLink));
+            if (links.length) return media(links.map(s => ({
+                title: s.serverName + ' ' + s.dataType, url: s.dataLink
+            })));
+        } catch (_) { /* The page and server list are independent of the watch API. */ }
         const a = await watch(match[1]);
         if (!a.numbers.includes(Number(match[2])) || !(a.anilist || a.mal || a.tmdb)) return media([]);
         const params = [];

@@ -71,6 +71,42 @@ async function test() {
     assert.deepEqual((await re.call('extractStreamUrl',eps[0].href)).streams, []);
     assert(re.calls.at(-1).url.endsWith('/api/flix/12/2?mal=34'));
 
+    const mega = 'https://megaplay.buzz';
+    const video = mega + '/stream/s-2/12/sub?s=tcdn';
+    const embedTag = '<div id="megaplay-player" data-id="42" data-realid="12">';
+    const caption = 'https://example.invalid/en.vtt';
+    const multi = load('HiAnime', url => {
+        if (url.includes('/episode/servers')) {
+            return { status:true, html:[video,video,video.replace('sub','dub'),iframe].map(u =>
+                '<div class="server-item" data-hash="' + Buffer.from(u).toString('base64') + '">').join('') };
+        }
+        if (url.includes('/dub')) throw new Error('Unavailable');
+        if (url === video) return embedTag;
+        return { sources:{file:playlist}, tracks:[{kind:'thumbnails',file:caption},{kind:'captions',file:caption}] };
+    });
+    const selected = await multi.call('extractStreamUrl',multi.base + '/watch/test?ep=2');
+    assert.equal(selected.subtitle,caption);
+    assert.equal(selected.streams[0].streamUrl,playlist);
+    assert.equal(selected.streams[0].headers.Origin,mega);
+    assert.equal(multi.calls.length,4);
+    assert(multi.calls.some(c => c.url === mega + '/stream/getSources?id=42&platform=OTHER&st=other&s=tcdn'
+        && c.headers.Referer === video));
+    const protectedPlayer = load('Aniyan', url => {
+        if (url.includes('/data/anime')) return {anime:[{slug:'test',chapters:[{chapter_number:'1',id:9}]}]};
+        if (url.includes('/data/servers')) return {ok:true,chapter_id:9,servers:{sub:[{link:video}]}};
+        if (url.includes('/stream/s-2/')) return embedTag;
+        return {enc:'protected',sources:playlist,tracks:[{file:caption}]};
+    });
+    assert.deepEqual(await protectedPlayer.call('extractStreamUrl',protectedPlayer.base + '/watch/test/1'),
+        {streams:[],subtitle:''});
+    assert.equal(protectedPlayer.calls.length,4);
+    const direct = load('ReAnime', () => ({episode_links:[
+        {serverName:'HD',dataType:'sub',dataLink:iframe}, {serverName:'AA',dataType:'sub',dataLink:playlist}
+    ]}));
+    const item = await direct.call('extractStreamUrl', direct.base + '/watch/test?ep=3');
+    assert.deepEqual(item.streams.map(s => s.streamUrl),[playlist]);
+    assert.equal(direct.calls.length,1);
+
     const sub = 'https://example.invalid/en.vtt';
     const light = load('AniLight', url => {
         if (url.endsWith('/session')) return {sessionToken:'guest'};

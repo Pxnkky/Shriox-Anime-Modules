@@ -50,7 +50,7 @@ function media(rows, tracks) {
         // A server link normally opens an iframe. Only accept explicit media paths.
         if (!isMedia(url) || seen.has(url)) continue;
         seen.add(url);
-        streams.push({ title: row.title, streamUrl: url, headers: { Referer: BASE + '/', Origin: BASE } });
+        streams.push({ title: row.title, streamUrl: url, headers: row.headers || { Referer: BASE + '/', Origin: BASE } });
     }
     const captions = (tracks || []).filter(t => t && t.kind !== 'thumbnails' &&
         /^https?:\/\/[^?#\s]+\.(vtt|srt)([?#]\S*)?$/i.test(t.file || t.url));
@@ -140,13 +140,57 @@ function serverLink(hash) {
     return result;
 }
 
+// MegaPlay's public player uses the embed's file ID, not the provider's episode ID.
+const MEGA = 'https://megaplay.buzz';
+
+async function megaPlayer(row) {
+    const match = String(row.url).match(/^https:\/\/megaplay\.buzz\/stream\/s-2\/\d+\/(?:sub|dub)(?:\?s=([a-z0-9_-]+))?$/i);
+    if (!match) return [];
+    const embed = row.url;
+    const page = await fetchv2(embed, { Referer: BASE + '/', Accept: 'text/html' }, 'GET', null);
+    if (!page || page.ok === false || page.status >= 400) return [];
+    const tag = (await page.text()).match(/<div\b[^>]*\sid="megaplay-player"[^>]*>/i);
+    const id = tag && tag[0].match(/\sdata-id="(\d+)"/);
+    if (!id) return [];
+
+    const api = MEGA + '/stream/getSources?id=' + id[1] + '&platform=OTHER&st=other' +
+        (match[1] ? '&s=' + match[1] : '');
+    const response = await fetchv2(api, {
+        Referer: embed, Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest'
+    }, 'GET', null);
+    if (!response || response.ok === false || response.status >= 400) return [];
+    const data = JSON.parse(await response.text());
+    // e1-player handles both plain sources and protected player-only payloads.
+    if (!data || data.error || data.enc || !data.sources) return [];
+    return [].concat(data.sources).filter(Boolean).map(source => ({
+        title: row.title,
+        url: typeof source === 'string' ? source : source.file,
+        tracks: Array.isArray(data.tracks) ? data.tracks : [],
+        headers: { Referer: MEGA + '/', Origin: MEGA }
+    })).filter(item => isMedia(item.url));
+}
+
+async function resolveServers(rows) {
+    const direct = rows.filter(row => isMedia(row.url));
+    if (direct.length) return media(direct);
+    const seen = new Set();
+    const jobs = [];
+    for (const row of rows) {
+        if (seen.has(row.url)) continue;
+        seen.add(row.url);
+        jobs.push(megaPlayer(row).catch(() => []));
+    }
+    const resolved = [].concat(...await Promise.all(jobs));
+    return media(resolved, resolved.length ? resolved[0].tracks : []);
+}
+
 async function extractStreamUrl(url) {
     try {
         const match = String(url).match(/\?ep=(\d+)(?:&|$)/);
         if (!match || !url.startsWith(BASE + '/watch/')) return media([]);
         const html = await episodeData('servers?episodeId=' + match[1]);
         const tags = html.match(/<div\b[^>]*\bserver-item\b[^>]*>/g) || [];
-        return media(tags.map(tag => ({
+        return await resolveServers(tags.map(tag => ({
             title: attr(tag, 'data-server-name') + ' ' + attr(tag, 'data-type'),
             url: serverLink(attr(tag, 'data-hash'))
         })));
