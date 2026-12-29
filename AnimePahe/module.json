@@ -6,10 +6,10 @@
     "url": "https://github.com/Pxnkky"
   },
   "description": "Independent Shirox anime source module for AnimePahe.",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "language": "English (SUB/DUB)",
   "baseUrl": "https://animepahe.pw",
-  "searchBaseUrl": "https://animepahe.pw/?q=",
+  "searchBaseUrl": "https://animepahe.pw/api?m=search&q=%s",
   "scriptUrl": "https://raw.githubusercontent.com/Pxnkky/Shriox-Anime-Modules/main/AnimePahe/module.js",
   "type": "anime",
   "streamType": "HLS/MP4",
@@ -18,5 +18,6 @@
   "asyncJS": true,
   "streamAsyncJS": false,
   "softsub": true,
-  "supportsShirox": true
+  "supportsShirox": true,
+  "downloadSupport": false
 }

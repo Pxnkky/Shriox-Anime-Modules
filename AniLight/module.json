@@ -1,15 +1,15 @@
 {
   "sourceName": "AniLight",
-  "iconUrl": "https://anilight.live/favicon.ico",
+  "iconUrl": "https://anilight.live/favicon-96x96.png",
   "author": {
     "name": "Pxnkky",
     "url": "https://github.com/Pxnkky"
   },
   "description": "Independent Shirox anime source module for AniLight.",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "language": "English (SUB/DUB)",
   "baseUrl": "https://anilight.live",
-  "searchBaseUrl": "https://anilight.live/browse?q=",
+  "searchBaseUrl": "https://anilight.live/browse?q=%s",
   "scriptUrl": "https://raw.githubusercontent.com/Pxnkky/Shriox-Anime-Modules/main/AniLight/module.js",
   "type": "anime",
   "streamType": "HLS/MP4",
@@ -18,5 +18,9 @@
   "asyncJS": true,
   "streamAsyncJS": false,
   "softsub": true,
-  "supportsShirox": true
+  "supportsShirox": true,
+  "iconFallbackUrl": [
+    "https://anilight.live/favicon.ico"
+  ],
+  "downloadSupport": false
 }

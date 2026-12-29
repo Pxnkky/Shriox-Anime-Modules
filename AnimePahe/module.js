@@ -9,8 +9,8 @@ const SOURCE = {
     "host": "animepahe.pw",
     "base": "https://animepahe.pw",
     "searchPaths": [
-        "/?q=",
         "/api?m=search&q=",
+        "/?q=",
         "/search?q="
     ],
     "animePathPattern": "^/(?:anime|a|play|watch)/",
@@ -57,7 +57,7 @@ async function fetchText(url, method, body, extraHeaders) {
     if (extraHeaders) for (key in extraHeaders) headers[key] = extraHeaders[key];
     const response = await fetchv2(url, headers, method || "GET", typeof body === "undefined" ? null : body);
     if (!response || typeof response.text !== "function") return "";
-    if (response.ok === false && response.status >= 400) throw new Error("HTTP " + response.status + " for " + url);
+    if (response.ok === false || response.status >= 400) throw new Error("HTTP " + response.status + " for " + url);
     return await response.text();
 }
 function decodeHtml(value) {
@@ -393,58 +393,22 @@ function walkMediaObjects(value, addStream, addSubtitle, depth) {
         }
     }
 }
-function parseServerIds(serverHtml) {
-    const ids = [];
-    const seen = Object.create(null);
-    const tags = /<(?:a|button|div|li)\b[^>]*>/gi;
-    let match;
-    while ((match = tags.exec(String(serverHtml || ""))) !== null) {
-        const tag = match[0];
-        const id = getAttribute(tag, "data-id") || getAttribute(tag, "data-link-id") || getAttribute(tag, "data-server-id");
-        if (id && /^\d+$/.test(id) && !seen[id]) { seen[id] = true; ids.push(id); }
+// The existing search API route returns raw JSON when available. Keep
+// the HTML routes for deployments that still render the catalogue.
+function parsePaheSearch(raw) {
+    const page = JSON.parse(raw);
+    if (!page || !Array.isArray(page.data)) return [];
+    const results = [];
+    const seen = new Set();
+    for (const item of page.data) {
+        if (!item || !/^[a-z0-9-]+$/i.test(item.session || "")) continue;
+        const title = cleanTitle(item.title);
+        const image = absoluteUrl(item.poster, SOURCE.base + "/");
+        if (!title || !image || seen.has(item.session)) continue;
+        seen.add(item.session);
+        results.push({ title, image, href: SOURCE.base + "/anime/" + item.session });
     }
-    return ids;
-}
-function getHtmlFromResponse(raw) {
-    const parsed = safeJson(raw);
-    if (!parsed) return String(raw || "");
-    return parsed.html || parsed.result || (parsed.data && (parsed.data.html || parsed.data.result)) || String(raw || "");
-}
-async function hianimeEpisodeList(url) {
-    const idMatch = pathOf(url).match(/-(\d+)\/?$/);
-    if (!idMatch) return [];
-    try {
-        const raw = await fetchText(SOURCE.base + "/ajax/v2/episode/list/" + idMatch[1]);
-        const html = getHtmlFromResponse(raw);
-        const found = parseEpisodeAnchors(html);
-        if (found.length) return found;
-    } catch (e) { /* use the page fallback below */ }
-    return [];
-}
-async function hianimeDirectStream(url, pageHtml) {
-    const direct = parseDirectMedia(pageHtml, url);
-    if (direct.streams.length) return direct;
-    const episodeId = getQueryParam(url, "ep") || getQueryParam(url, "episodeId");
-    if (!episodeId || !/^\d+$/.test(episodeId)) return direct;
-    try {
-        const serverRaw = await fetchText(SOURCE.base + "/ajax/v2/episode/servers?episodeId=" + encodeURIComponent(episodeId));
-        const serverHtml = getHtmlFromResponse(serverRaw);
-        const serverIds = parseServerIds(serverHtml);
-        for (let i = 0; i < serverIds.length; i++) {
-            const sourceRaw = await fetchText(SOURCE.base + "/ajax/v2/episode/sources?serverId=" + encodeURIComponent(serverIds[i]));
-            const sourceData = safeJson(sourceRaw);
-            if (sourceData) walkMediaObjects(sourceData, function (u) {
-                const media = mediaUrl(u, url);
-                if (media && !direct.streams.some(function (s) { return s.streamUrl === media; })) {
-                    direct.streams.push({ title: /\.mp4(?:[?#]|$)/i.test(media) ? "MP4" : "HLS", streamUrl: media, headers: { "Referer": SOURCE.base + "/" } });
-                }
-            }, function (u) {
-                const sub = absoluteUrl(u, url);
-                if (/^https?:\/\//i.test(sub) && /\.(?:vtt|srt)(?:[?#]|$)/i.test(sub) && direct.subtitles.indexOf(sub) === -1) direct.subtitles.push(sub);
-            }, 0);
-        }
-    } catch (e) { /* no direct source exposed by the provider response */ }
-    return direct;
+    return results;
 }
 
 async function searchResults(keyword) {
@@ -455,7 +419,7 @@ async function searchResults(keyword) {
             const url = SOURCE.base + SOURCE.searchPaths[i] + encodeURIComponent(query);
             try {
                 const html = await fetchText(url);
-                const results = parseSearchPage(html);
+                const results = SOURCE.searchPaths[i].startsWith("/api?") ? parsePaheSearch(html) : parseSearchPage(html);
                 if (results.length) return JSON.stringify(results);
             } catch (e) { /* try the next first-party search route */ }
         }
@@ -479,10 +443,6 @@ async function extractEpisodes(url) {
         if (!isProviderUrl(url)) return JSON.stringify([]);
         let html = await fetchText(url);
         let episodes = parseEpisodeAnchors(html);
-        if (SOURCE.hianimeAjax && !isEpisodeHref(url)) {
-            const ajaxEpisodes = await hianimeEpisodeList(url);
-            if (ajaxEpisodes.length) episodes = ajaxEpisodes;
-        }
         const payloads = embeddedJson(html);
         const objectEpisodes = [];
         for (let i = 0; i < payloads.length; i++) parseEpisodeObjects(payloads[i], objectEpisodes, 0);
@@ -512,13 +472,13 @@ async function extractEpisodes(url) {
 }
 async function extractStreamUrl(url) {
     try {
-        if (!isProviderUrl(url)) return JSON.stringify({ streams: [] });
+        if (!isProviderUrl(url)) return JSON.stringify({ streams: [], subtitle: "" });
         const html = await fetchText(url);
-        const media = SOURCE.hianimeAjax ? await hianimeDirectStream(url, html) : parseDirectMedia(html, url);
-        const result = { streams: media.streams };
+        const media = parseDirectMedia(html, url);
+        const result = { streams: media.streams, subtitle: "" };
         if (media.subtitles.length) result.subtitle = media.subtitles[0];
         return JSON.stringify(result);
     } catch (error) {
-        return JSON.stringify({ streams: [] });
+        return JSON.stringify({ streams: [], subtitle: "" });
     }
 }

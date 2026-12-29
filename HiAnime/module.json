@@ -1,15 +1,15 @@
 {
   "sourceName": "HiAnime",
-  "iconUrl": "https://hianime.fm/favicon.ico",
+  "iconUrl": "https://hianime.fm/theme/images/icons-192.png",
   "author": {
     "name": "Pxnkky",
     "url": "https://github.com/Pxnkky"
   },
   "description": "Independent Shirox anime source module for HiAnime.",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "language": "English (SUB/DUB)",
   "baseUrl": "https://hianime.fm",
-  "searchBaseUrl": "https://hianime.fm/browse?keyword=",
+  "searchBaseUrl": "https://hianime.fm/browse?keyword=%s",
   "scriptUrl": "https://raw.githubusercontent.com/Pxnkky/Shriox-Anime-Modules/main/HiAnime/module.js",
   "type": "anime",
   "streamType": "HLS/MP4",
@@ -18,5 +18,9 @@
   "asyncJS": true,
   "streamAsyncJS": false,
   "softsub": true,
-  "supportsShirox": true
+  "supportsShirox": true,
+  "iconFallbackUrl": [
+    "https://hianime.fm/favicon.ico"
+  ],
+  "downloadSupport": false
 }
